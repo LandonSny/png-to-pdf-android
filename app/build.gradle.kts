@@ -7,7 +7,7 @@ plugins {
 
 val githubRepoProp = providers.gradleProperty("githubRepo")
     .orElse(providers.environmentVariable("GITHUB_REPO"))
-    .orElse("local-user/png-to-pdf-android")
+    .orElse("LandonSny/png-to-pdf-android")
     .get()
 
 android {
