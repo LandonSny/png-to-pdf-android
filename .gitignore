@@ -1,0 +1,27 @@
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+bin/
+gen/
+out/
+build/
+.gradle/
+local.properties
+captures/
+.idea/
+*.iml
+.cxx/
+
+# Signing keys (never commit!)
+keystore/
+*.jks
+*.keystore
+
+# Rust build artifacts & compiled NDK .so binaries
+rust/pdf_engine/target/
+app/src/main/jniLibs/
+
+# Local release outputs
+releases/

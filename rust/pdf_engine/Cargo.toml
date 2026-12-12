@@ -1,0 +1,28 @@
+[package]
+name = "pdf_engine"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+description = "Local streaming PNG/JPG/WebP to PDF 1.4 engine for Android"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+flate2 = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+serde_json = "1.0"
+
+[dev-dependencies]
+lopdf = "0.34"
+tempfile = "3"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

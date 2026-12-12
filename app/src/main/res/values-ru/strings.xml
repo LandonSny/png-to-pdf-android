@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PNG в PDF</string>
+    <string name="tab_converter">Конвертер</string>
+    <string name="tab_history">История</string>
+    <string name="tab_logs">Логи</string>
+
+    <string name="mode_merge_single">Один PDF</string>
+    <string name="mode_separate">По одному</string>
+
+    <string name="empty_title">Добавьте PNG, JPG или WebP</string>
+    <string name="empty_subtitle">Вся обработка идёт локально на телефоне через Rust-движок. Также можно отправлять картинки через системное меню «Поделиться».</string>
+    <string name="btn_from_gallery">Из галереи</string>
+    <string name="btn_from_files">Из файлов</string>
+    <string name="btn_add_more">Добавить</string>
+    <string name="btn_create_pdf">Создать PDF</string>
+    <string name="btn_create_pdfs">Создать %1$d PDF</string>
+
+    <string name="output_name_label">Имя файла</string>
+    <string name="choose_folder_desc">Выбрать папку сохранения</string>
+    <string name="sort_menu_desc">Сортировка и очистка</string>
+    <string name="settings_desc">Настройки PDF и темы</string>
+
+    <string name="sort_name_asc">По имени (А → Я)</string>
+    <string name="sort_name_desc">По имени (Я → А)</string>
+    <string name="sort_reverse">Обратный порядок</string>
+    <string name="clear_all">Очистить всё</string>
+    <string name="rotate_90">Повернуть на 90°</string>
+    <string name="remove_page">Удалить</string>
+
+    <string name="page_removed">Удалено: «%1$s»</string>
+    <string name="undo">Отменить</string>
+
+    <string name="settings_title">Настройки PDF</string>
+    <string name="page_size_label">Размер листа</string>
+    <string name="size_fit">Под размер</string>
+    <string name="size_a4">A4</string>
+    <string name="size_letter">Letter</string>
+
+    <string name="orientation_label">Ориентация</string>
+    <string name="orient_auto">Авто</string>
+    <string name="orient_portrait">Книжная</string>
+    <string name="orient_landscape">Альбомная</string>
+
+    <string name="margins_label">Поля</string>
+    <string name="margin_none">Нет</string>
+    <string name="margin_small">Малые</string>
+    <string name="margin_normal">Обычные</string>
+
+    <string name="quality_label">Качество</string>
+    <string name="quality_original">Оригинал</string>
+    <string name="quality_balanced">Оптимальный</string>
+    <string name="quality_compact">Компактный</string>
+
+    <string name="theme_label">Тема</string>
+    <string name="theme_auto">Авто</string>
+    <string name="theme_light">Светлая</string>
+    <string name="theme_dark">Тёмная</string>
+    <string name="dynamic_color_label">Material You (цвета обоев)</string>
+    <string name="auto_update_label">Проверять обновления на GitHub</string>
+    <string name="local_badge">Локальная обработка на Rust · Файлы не уходят в сеть</string>
+
+    <string name="converting_title">Создание PDF…</string>
+    <string name="converting_progress">Страница %1$d из %2$d: %3$s</string>
+    <string name="cancel">Отмена</string>
+
+    <string name="pdf_ready_title">PDF готов</string>
+    <string name="pdfs_ready_title">Создано %1$d PDF</string>
+    <string name="open_pdf">Открыть PDF</string>
+    <string name="share_pdf">Поделиться</string>
+    <string name="done">Готово</string>
+    <string name="clear_source_list">Очистить список картинок</string>
+
+    <string name="history_empty_title">История пока пуста</string>
+    <string name="history_empty_subtitle">Созданные PDF сохраняются в Загрузки/PNG2PDF и появляются здесь.</string>
+    <string name="history_clear">Очистить историю</string>
+    <string name="file_missing">Файл перемещён или удалён</string>
+
+    <string name="update_available">Доступна версия %1$s</string>
+    <string name="update_btn">Обновить</string>
+    <string name="checking_updates">Проверка релизов GitHub…</string>
+    <string name="up_to_date">Установлена актуальная версия (%1$s)</string>
+
+    <string name="logs_title">Диагностика и логи</string>
+    <string name="check_updates_btn">Обновления</string>
+    <string name="copy_logs">Копировать</string>
+    <string name="share_logs">Отправить .txt</string>
+    <string name="report_issue">Issue на GitHub</string>
+    <string name="clear_logs">Очистить</string>
+    <string name="logs_copied">Логи скопированы в буфер обмена</string>
+    <string name="logs_empty">Нет записей под выбранный фильтр</string>
+</resources>

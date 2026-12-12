@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PNG to PDF</string>
+    <string name="tab_converter">Converter</string>
+    <string name="tab_history">History</string>
+    <string name="tab_logs">Logs</string>
+
+    <string name="mode_merge_single">Single PDF</string>
+    <string name="mode_separate">One by one</string>
+
+    <string name="empty_title">Add PNG, JPG or WebP images</string>
+    <string name="empty_subtitle">Everything runs 100% locally on your phone via Rust engine. You can also use system Share from Gallery or messengers.</string>
+    <string name="btn_from_gallery">From Gallery</string>
+    <string name="btn_from_files">From Files</string>
+    <string name="btn_add_more">Add</string>
+    <string name="btn_create_pdf">Create PDF</string>
+    <string name="btn_create_pdfs">Create %1$d PDFs</string>
+
+    <string name="output_name_label">Output filename</string>
+    <string name="choose_folder_desc">Save to custom folder</string>
+    <string name="sort_menu_desc">Sort and manage list</string>
+    <string name="settings_desc">PDF &amp; app settings</string>
+
+    <string name="sort_name_asc">Name (A → Z)</string>
+    <string name="sort_name_desc">Name (Z → A)</string>
+    <string name="sort_reverse">Reverse order</string>
+    <string name="clear_all">Clear all</string>
+    <string name="rotate_90">Rotate 90°</string>
+    <string name="remove_page">Remove</string>
+
+    <string name="page_removed">Removed "%1$s"</string>
+    <string name="undo">Undo</string>
+
+    <string name="settings_title">PDF &amp; App Settings</string>
+    <string name="page_size_label">Page Size</string>
+    <string name="size_fit">Fit Image</string>
+    <string name="size_a4">A4</string>
+    <string name="size_letter">Letter</string>
+
+    <string name="orientation_label">Orientation</string>
+    <string name="orient_auto">Auto</string>
+    <string name="orient_portrait">Portrait</string>
+    <string name="orient_landscape">Landscape</string>
+
+    <string name="margins_label">Margins</string>
+    <string name="margin_none">None</string>
+    <string name="margin_small">Small</string>
+    <string name="margin_normal">Normal</string>
+
+    <string name="quality_label">Quality</string>
+    <string name="quality_original">Original</string>
+    <string name="quality_balanced">Balanced</string>
+    <string name="quality_compact">Compact</string>
+
+    <string name="theme_label">Theme</string>
+    <string name="theme_auto">Auto</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="dynamic_color_label">Material You (Wallpaper colors)</string>
+    <string name="auto_update_label">Check GitHub for updates on start</string>
+    <string name="local_badge">100% local Rust conversion · No cloud uploads</string>
+
+    <string name="converting_title">Building PDF…</string>
+    <string name="converting_progress">Page %1$d of %2$d: %3$s</string>
+    <string name="cancel">Cancel</string>
+
+    <string name="pdf_ready_title">PDF Ready</string>
+    <string name="pdfs_ready_title">Created %1$d PDFs</string>
+    <string name="open_pdf">Open PDF</string>
+    <string name="share_pdf">Share</string>
+    <string name="done">Done</string>
+    <string name="clear_source_list">Clear image list</string>
+
+    <string name="history_empty_title">No PDFs created yet</string>
+    <string name="history_empty_subtitle">Converted PDFs saved in Downloads/PNG2PDF will appear here.</string>
+    <string name="history_clear">Clear history</string>
+    <string name="file_missing">File moved or deleted</string>
+
+    <string name="update_available">Version %1$s available</string>
+    <string name="update_btn">Update</string>
+    <string name="checking_updates">Checking GitHub releases…</string>
+    <string name="up_to_date">You have the latest version (%1$s)</string>
+
+    <string name="logs_title">Diagnostics &amp; Logs</string>
+    <string name="check_updates_btn">Check updates</string>
+    <string name="copy_logs">Copy</string>
+    <string name="share_logs">Share .txt</string>
+    <string name="report_issue">GitHub Issue</string>
+    <string name="clear_logs">Clear</string>
+    <string name="logs_copied">Logs copied to clipboard</string>
+    <string name="logs_empty">No log entries matching current filters</string>
+</resources>

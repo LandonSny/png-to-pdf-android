@@ -1,0 +1,416 @@
+package com.localpdf.png2pdf
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.documentfile.provider.DocumentFile
+import com.localpdf.png2pdf.data.ConversionMode
+import com.localpdf.png2pdf.data.NaturalNameComparator
+import com.localpdf.png2pdf.data.SaveTarget
+import com.localpdf.png2pdf.logging.AppLogger
+import com.localpdf.png2pdf.logging.LogTag
+import com.localpdf.png2pdf.ui.ConverterViewModel
+import com.localpdf.png2pdf.ui.MainTab
+import com.localpdf.png2pdf.ui.components.ConversionProgressDialog
+import com.localpdf.png2pdf.ui.components.ConversionResultSheet
+import com.localpdf.png2pdf.ui.components.SettingsBottomSheet
+import com.localpdf.png2pdf.ui.screens.ConverterScreen
+import com.localpdf.png2pdf.ui.screens.HistoryScreen
+import com.localpdf.png2pdf.ui.screens.LogsScreen
+import com.localpdf.png2pdf.ui.theme.PngToPdfTheme
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: ConverterViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        handleIncomingIntent(intent)
+
+        setContent {
+            val settings by viewModel.settings.collectAsState()
+            val selectedTab by viewModel.selectedTab.collectAsState()
+            val pages by viewModel.pages.collectAsState()
+            val outputFileName by viewModel.outputFileName.collectAsState()
+            val isImporting by viewModel.isImporting.collectAsState()
+            val progress by viewModel.conversionProgress.collectAsState()
+            val resultSummary by viewModel.conversionResult.collectAsState()
+            val lastError by viewModel.lastError.collectAsState()
+            val historyItems by viewModel.historyItems.collectAsState()
+            val logEntries by viewModel.logEntries.collectAsState()
+            val updateStatus by viewModel.updateStatus.collectAsState()
+            val removedBackup by viewModel.removedBackup.collectAsState()
+
+            var showSettingsSheet by remember { mutableStateOf(false) }
+            val snackbarHostState = remember { SnackbarHostState() }
+
+            val photoPickerLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.PickMultipleVisualMedia(),
+            ) { uris ->
+                viewModel.importImages(uris)
+            }
+
+            val filePickerLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenMultipleDocuments(),
+            ) { uris ->
+                viewModel.importImages(uris)
+            }
+
+            val createPdfLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("application/pdf"),
+            ) { uri ->
+                if (uri != null) {
+                    val label = DocumentFile.fromSingleUri(this, uri)?.name ?: outputFileName
+                    viewModel.startConversion(SaveTarget.SingleDocumentUri(uri, label))
+                }
+            }
+
+            val openTreeLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocumentTree(),
+            ) { treeUri ->
+                if (treeUri != null) {
+                    val label = DocumentFile.fromTreeUri(this, treeUri)?.name ?: "Custom Folder"
+                    viewModel.startConversion(SaveTarget.DirectoryTreeUri(treeUri, label))
+                }
+            }
+
+            var pendingDefaultConversion by remember { mutableStateOf(false) }
+            val legacyStoragePermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+            ) { granted ->
+                if (granted && pendingDefaultConversion) {
+                    pendingDefaultConversion = false
+                    viewModel.startConversion(SaveTarget.DefaultDownloads)
+                } else if (!granted) {
+                    pendingDefaultConversion = false
+                    Toast.makeText(
+                        this,
+                        "Storage permission is required on Android 8–9, or pick a folder manually.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+
+            val launchDefaultSave = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    viewModel.startConversion(SaveTarget.DefaultDownloads)
+                } else {
+                    val perm = Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    if (ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED) {
+                        viewModel.startConversion(SaveTarget.DefaultDownloads)
+                    } else {
+                        pendingDefaultConversion = true
+                        legacyStoragePermissionLauncher.launch(perm)
+                    }
+                }
+            }
+
+            val removedMessage = removedBackup?.let {
+                stringResource(R.string.page_removed, it.item.displayName)
+            }
+            val undoLabel = stringResource(R.string.undo)
+
+            LaunchedEffect(removedBackup?.item?.id) {
+                if (removedBackup != null && removedMessage != null) {
+                    val res = snackbarHostState.showSnackbar(
+                        message = removedMessage,
+                        actionLabel = undoLabel,
+                        duration = SnackbarDuration.Short,
+                    )
+                    if (res == SnackbarResult.ActionPerformed) {
+                        viewModel.undoLastRemove()
+                    } else {
+                        viewModel.dismissUndoBackup()
+                    }
+                }
+            }
+
+            PngToPdfTheme(
+                themeMode = settings.themeMode,
+                dynamicColor = settings.dynamicColor,
+            ) {
+                Scaffold(
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                    bottomBar = {
+                        NavigationBar {
+                            NavigationBarItem(
+                                selected = selectedTab == MainTab.CONVERTER,
+                                onClick = { viewModel.selectTab(MainTab.CONVERTER) },
+                                icon = { Icon(Icons.Rounded.SwapHoriz, contentDescription = null) },
+                                label = { Text(stringResource(R.string.tab_converter)) },
+                            )
+                            NavigationBarItem(
+                                selected = selectedTab == MainTab.HISTORY,
+                                onClick = { viewModel.selectTab(MainTab.HISTORY) },
+                                icon = { Icon(Icons.Rounded.History, contentDescription = null) },
+                                label = { Text(stringResource(R.string.tab_history)) },
+                            )
+                            NavigationBarItem(
+                                selected = selectedTab == MainTab.LOGS,
+                                onClick = { viewModel.selectTab(MainTab.LOGS) },
+                                icon = { Icon(Icons.Rounded.BugReport, contentDescription = null) },
+                                label = { Text(stringResource(R.string.tab_logs)) },
+                            )
+                        }
+                    },
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                    ) {
+                        when (selectedTab) {
+                            MainTab.CONVERTER -> ConverterScreen(
+                                pages = pages,
+                                settings = settings,
+                                outputFileName = outputFileName,
+                                isImporting = isImporting,
+                                onModeChange = viewModel::setConversionMode,
+                                onOutputFileNameChange = viewModel::updateOutputFileName,
+                                onPickGallery = {
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                onPickFiles = {
+                                    filePickerLauncher.launch(arrayOf("image/png", "image/jpeg", "image/webp", "image/*"))
+                                },
+                                onMovePage = viewModel::movePage,
+                                onRotatePage = viewModel::rotatePage,
+                                onRemovePage = viewModel::removePage,
+                                onSortAsc = { viewModel.sortByName(ascending = true) },
+                                onSortDesc = { viewModel.sortByName(ascending = false) },
+                                onReverse = viewModel::reverseOrder,
+                                onClearAll = viewModel::clearAllPages,
+                                onOpenSettings = { showSettingsSheet = true },
+                                onCreatePdfDefault = launchDefaultSave,
+                                onCreatePdfCustomLocation = {
+                                    if (settings.conversionMode == ConversionMode.MERGE_SINGLE) {
+                                        val suggested = NaturalNameComparator.ensurePdfExtension(outputFileName)
+                                        createPdfLauncher.launch(suggested)
+                                    } else {
+                                        openTreeLauncher.launch(null)
+                                    }
+                                },
+                            )
+
+                            MainTab.HISTORY -> HistoryScreen(
+                                items = historyItems,
+                                updateStatus = updateStatus,
+                                isItemAvailable = { item -> viewModel.storageManager.isUriReadable(item.uriString) },
+                                onOpenItem = { item ->
+                                    runCatching {
+                                        startActivity(viewModel.storageManager.createOpenPdfIntent(item.uriString))
+                                    }.onFailure {
+                                        AppLogger.error(LogTag.UI, "No PDF viewer available", it)
+                                        Toast.makeText(this@MainActivity, "No PDF viewer found", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                onShareItem = { item ->
+                                    runCatching {
+                                        startActivity(viewModel.storageManager.createSharePdfIntent(item.uriString, item.fileName))
+                                    }.onFailure {
+                                        AppLogger.error(LogTag.UI, "Failed to share PDF", it)
+                                    }
+                                },
+                                onRemoveItem = viewModel::removeHistoryItem,
+                                onClearHistory = viewModel::clearHistory,
+                                onDownloadUpdate = viewModel::downloadUpdate,
+                                onInstallUpdate = { apkFile ->
+                                    runCatching {
+                                        startActivity(viewModel.updateManager.createInstallApkIntent(apkFile))
+                                    }.onFailure {
+                                        AppLogger.error(LogTag.UPDATER, "Failed to launch APK installer", it)
+                                    }
+                                },
+                            )
+
+                            MainTab.LOGS -> LogsScreen(
+                                entries = logEntries,
+                                diagnosticsHeader = viewModel.buildDiagnosticsHeader(),
+                                updateStatus = updateStatus,
+                                onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
+                                onCopyAll = {
+                                    copyToClipboard("PNG2PDF Logs", viewModel.buildFullLogText())
+                                    Toast.makeText(this@MainActivity, getString(R.string.logs_copied), Toast.LENGTH_SHORT).show()
+                                },
+                                onCopySingle = { entry ->
+                                    copyToClipboard("PNG2PDF Log", entry.formatLine())
+                                    Toast.makeText(this@MainActivity, getString(R.string.logs_copied), Toast.LENGTH_SHORT).show()
+                                },
+                                onShareLogsFile = {
+                                    runCatching {
+                                        val file = viewModel.exportLogFile()
+                                        val uri = FileProvider.getUriForFile(
+                                            this@MainActivity,
+                                            "${packageName}.fileprovider",
+                                            file,
+                                        )
+                                        val share = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        startActivity(Intent.createChooser(share, getString(R.string.share_logs)))
+                                    }.onFailure {
+                                        AppLogger.error(LogTag.UI, "Failed to export logs", it)
+                                    }
+                                },
+                                onOpenGitHubIssue = {
+                                    val repo = BuildConfig.GITHUB_REPO
+                                    if (repo.isBlank() || repo.startsWith("local-user/")) {
+                                        Toast.makeText(this@MainActivity, "GitHub repo not configured yet", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        copyToClipboard("PNG2PDF Logs", viewModel.buildFullLogText())
+                                        val url = "https://github.com/$repo/issues/new"
+                                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                    }
+                                },
+                                onClearLogs = viewModel::clearLogs,
+                            )
+                        }
+                    }
+                }
+
+                if (showSettingsSheet) {
+                    SettingsBottomSheet(
+                        settings = settings,
+                        onPageSizeChange = viewModel::setPageSize,
+                        onOrientationChange = viewModel::setOrientation,
+                        onMarginChange = viewModel::setMargin,
+                        onQualityChange = viewModel::setQuality,
+                        onThemeModeChange = viewModel::setThemeMode,
+                        onDynamicColorChange = viewModel::setDynamicColor,
+                        onAutoUpdateChange = viewModel::setAutoCheckUpdates,
+                        onDismiss = { showSettingsSheet = false },
+                    )
+                }
+
+                progress?.let { currentProgress ->
+                    ConversionProgressDialog(
+                        progress = currentProgress,
+                        onCancel = viewModel::cancelConversion,
+                    )
+                }
+
+                resultSummary?.let { summary ->
+                    ConversionResultSheet(
+                        summary = summary,
+                        onOpenPdf = { item ->
+                            runCatching {
+                                startActivity(viewModel.storageManager.createOpenPdfIntent(item.uriString))
+                            }.onFailure {
+                                Toast.makeText(this@MainActivity, "No PDF viewer found", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onSharePdf = { item ->
+                            runCatching {
+                                startActivity(viewModel.storageManager.createSharePdfIntent(item.uriString, item.fileName))
+                            }
+                        },
+                        onDone = { clearList ->
+                            viewModel.dismissConversionResult(clearPagesAfter = clearList)
+                        },
+                    )
+                }
+
+                lastError?.let { errorMsg ->
+                    AlertDialog(
+                        onDismissRequest = viewModel::dismissError,
+                        title = { Text("Error") },
+                        text = { Text(errorMsg) },
+                        confirmButton = {
+                            TextButton(onClick = viewModel::dismissError) {
+                                Text("OK")
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val uris = mutableListOf<Uri>()
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                @Suppress("DEPRECATION")
+                val single: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                if (single != null) uris.add(single)
+            }
+
+            Intent.ACTION_SEND_MULTIPLE -> {
+                @Suppress("DEPRECATION")
+                val list: ArrayList<Uri>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+                }
+                if (!list.isNullOrEmpty()) uris.addAll(list)
+            }
+        }
+        if (uris.isNotEmpty()) {
+            AppLogger.info(LogTag.IMPORT, "Received ${uris.size} image(s) via Share intent")
+            viewModel.importImages(uris)
+            viewModel.selectTab(MainTab.CONVERTER)
+        }
+    }
+
+    private fun copyToClipboard(label: String, text: String) {
+        val cb = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        cb.setPrimaryClip(ClipData.newPlainText(label, text))
+    }
+}
