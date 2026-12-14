@@ -20,8 +20,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -205,7 +205,7 @@ class MainActivity : ComponentActivity() {
                             NavigationBarItem(
                                 selected = selectedTab == MainTab.LIBRARY,
                                 onClick = { viewModel.selectTab(MainTab.LIBRARY) },
-                                icon = { Icon(Icons.Rounded.LibraryBooks, contentDescription = null) },
+                                icon = { Icon(Icons.AutoMirrored.Rounded.LibraryBooks, contentDescription = null) },
                                 label = { Text(stringResource(R.string.tab_library)) },
                             )
                             NavigationBarItem(

@@ -21,14 +21,15 @@ class SettingsRepository(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val MIGRATED_FIT_IMAGE_V102 = booleanPreferencesKey("migrated_fit_image_v102")
     }
 
     val settingsFlow: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
         AppSettings(
             conversionMode = enumOrDefault(prefs[Keys.CONVERSION_MODE], ConversionMode.MERGE_SINGLE),
-            pageSize = enumOrDefault(prefs[Keys.PAGE_SIZE], PageSizePreset.A4),
+            pageSize = enumOrDefault(prefs[Keys.PAGE_SIZE], PageSizePreset.FIT_IMAGE),
             orientation = enumOrDefault(prefs[Keys.ORIENTATION], PageOrientation.AUTO),
-            margin = enumOrDefault(prefs[Keys.MARGIN], PageMargin.SMALL),
+            margin = enumOrDefault(prefs[Keys.MARGIN], PageMargin.NONE),
             quality = enumOrDefault(prefs[Keys.QUALITY], QualityPreset.BALANCED),
             themeMode = enumOrDefault(prefs[Keys.THEME_MODE], ThemeMode.AUTO),
             dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: false,
@@ -36,13 +37,29 @@ class SettingsRepository(private val context: Context) {
         )
     }
 
+    suspend fun migrateDefaultsIfNeeded() {
+        context.settingsDataStore.edit { prefs ->
+            if (prefs[Keys.MIGRATED_FIT_IMAGE_V102] == true) return@edit
+            val storedSize = prefs[Keys.PAGE_SIZE]
+            val storedMargin = prefs[Keys.MARGIN]
+            // Upgrade old v1.0.0/v1.0.1 default (A4 + SMALL) to borderless FIT_IMAGE + NONE
+            if ((storedSize == null || storedSize == PageSizePreset.A4.name) &&
+                (storedMargin == null || storedMargin == PageMargin.SMALL.name)
+            ) {
+                prefs[Keys.PAGE_SIZE] = PageSizePreset.FIT_IMAGE.name
+                prefs[Keys.MARGIN] = PageMargin.NONE.name
+            }
+            prefs[Keys.MIGRATED_FIT_IMAGE_V102] = true
+        }
+    }
+
     suspend fun update(transform: (AppSettings) -> AppSettings) {
         context.settingsDataStore.edit { prefs ->
             val current = AppSettings(
                 conversionMode = enumOrDefault(prefs[Keys.CONVERSION_MODE], ConversionMode.MERGE_SINGLE),
-                pageSize = enumOrDefault(prefs[Keys.PAGE_SIZE], PageSizePreset.A4),
+                pageSize = enumOrDefault(prefs[Keys.PAGE_SIZE], PageSizePreset.FIT_IMAGE),
                 orientation = enumOrDefault(prefs[Keys.ORIENTATION], PageOrientation.AUTO),
-                margin = enumOrDefault(prefs[Keys.MARGIN], PageMargin.SMALL),
+                margin = enumOrDefault(prefs[Keys.MARGIN], PageMargin.NONE),
                 quality = enumOrDefault(prefs[Keys.QUALITY], QualityPreset.BALANCED),
                 themeMode = enumOrDefault(prefs[Keys.THEME_MODE], ThemeMode.AUTO),
                 dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: false,

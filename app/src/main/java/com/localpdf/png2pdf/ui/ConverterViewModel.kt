@@ -134,6 +134,9 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
     val rustEngineVersion: String by lazy { RustPdfBridge.engineVersion() }
 
     init {
+        viewModelScope.launch {
+            settingsRepo.migrateDefaultsIfNeeded()
+        }
         refreshLibrary()
         viewModelScope.launch {
             settingsRepo.settingsFlow.collect { current ->

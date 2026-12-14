@@ -33,7 +33,7 @@
 
     <string name="settings_title">PDF &amp; App Settings</string>
     <string name="page_size_label">Page Size</string>
-    <string name="size_fit">Fit Image</string>
+    <string name="size_fit">Fit Image (no bars)</string>
     <string name="size_a4">A4</string>
     <string name="size_letter">Letter</string>
 

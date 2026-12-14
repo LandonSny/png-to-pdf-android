@@ -21,8 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -134,7 +134,7 @@ fun PdfPreviewDialog(
                             Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.share_pdf))
                         }
                         IconButton(onClick = onOpenExternal) {
-                            Icon(Icons.Rounded.OpenInNew, contentDescription = stringResource(R.string.open_external))
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = stringResource(R.string.open_external))
                         }
                     },
                 )

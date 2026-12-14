@@ -39,9 +39,9 @@ enum class ThemeMode {
 
 data class AppSettings(
     val conversionMode: ConversionMode = ConversionMode.MERGE_SINGLE,
-    val pageSize: PageSizePreset = PageSizePreset.A4,
+    val pageSize: PageSizePreset = PageSizePreset.FIT_IMAGE,
     val orientation: PageOrientation = PageOrientation.AUTO,
-    val margin: PageMargin = PageMargin.SMALL,
+    val margin: PageMargin = PageMargin.NONE,
     val quality: QualityPreset = QualityPreset.BALANCED,
     val themeMode: ThemeMode = ThemeMode.AUTO,
     val dynamicColor: Boolean = false,

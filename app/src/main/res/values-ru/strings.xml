@@ -33,7 +33,7 @@
 
     <string name="settings_title">Настройки PDF</string>
     <string name="page_size_label">Размер листа</string>
-    <string name="size_fit">Под размер</string>
+    <string name="size_fit">Под размер (без полос)</string>
     <string name="size_a4">A4</string>
     <string name="size_letter">Letter</string>
 
