@@ -9,8 +9,9 @@ import com.localpdf.png2pdf.data.AppSettings
 import com.localpdf.png2pdf.data.ConversionMode
 import com.localpdf.png2pdf.data.ConversionProgress
 import com.localpdf.png2pdf.data.ConversionResultSummary
-import com.localpdf.png2pdf.data.HistoryRepository
 import com.localpdf.png2pdf.data.ImportedImageResolver
+import com.localpdf.png2pdf.data.LibrarySortOrder
+import com.localpdf.png2pdf.data.LibraryViewMode
 import com.localpdf.png2pdf.data.NaturalNameComparator
 import com.localpdf.png2pdf.data.PageItem
 import com.localpdf.png2pdf.data.PageMargin
@@ -18,7 +19,11 @@ import com.localpdf.png2pdf.data.PageOrientation
 import com.localpdf.png2pdf.data.PageSizePreset
 import com.localpdf.png2pdf.data.PdfConversionOrchestrator
 import com.localpdf.png2pdf.data.PdfHistoryItem
+import com.localpdf.png2pdf.data.PdfLibraryHelpers
+import com.localpdf.png2pdf.data.PdfLibraryRepository
 import com.localpdf.png2pdf.data.PdfStorageManager
+import com.localpdf.png2pdf.data.PdfThumbMeta
+import com.localpdf.png2pdf.data.PdfThumbnailCache
 import com.localpdf.png2pdf.data.QualityPreset
 import com.localpdf.png2pdf.data.SaveTarget
 import com.localpdf.png2pdf.data.SettingsRepository
@@ -36,6 +41,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -45,7 +51,7 @@ import java.util.Locale
 
 enum class MainTab {
     CONVERTER,
-    HISTORY,
+    LIBRARY,
     LOGS,
 }
 
@@ -58,16 +64,40 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val imageResolver = ImportedImageResolver(application)
     val storageManager = PdfStorageManager(application)
+    private val thumbnailCache = PdfThumbnailCache(application)
     private val settingsRepo = SettingsRepository(application)
-    private val historyRepo = HistoryRepository(application)
+    private val libraryRepo = PdfLibraryRepository(application, storageManager, thumbnailCache)
     private val orchestrator = PdfConversionOrchestrator(application, storageManager)
     val updateManager = GitHubUpdateManager(application)
 
     val settings: StateFlow<AppSettings> = settingsRepo.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
 
-    val historyItems: StateFlow<List<PdfHistoryItem>> = historyRepo.items
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private val _librarySearchQuery = MutableStateFlow("")
+    val librarySearchQuery: StateFlow<String> = _librarySearchQuery.asStateFlow()
+
+    private val _librarySortOrder = MutableStateFlow(LibrarySortOrder.DATE_DESC)
+    val librarySortOrder: StateFlow<LibrarySortOrder> = _librarySortOrder.asStateFlow()
+
+    private val _libraryViewMode = MutableStateFlow(LibraryViewMode.GRID)
+    val libraryViewMode: StateFlow<LibraryViewMode> = _libraryViewMode.asStateFlow()
+
+    private val _isRefreshingLibrary = MutableStateFlow(false)
+    val isRefreshingLibrary: StateFlow<Boolean> = _isRefreshingLibrary.asStateFlow()
+
+    private val _thumbnails = MutableStateFlow<Map<String, PdfThumbMeta>>(emptyMap())
+    val thumbnails: StateFlow<Map<String, PdfThumbMeta>> = _thumbnails.asStateFlow()
+
+    private val _previewingPdf = MutableStateFlow<PdfHistoryItem?>(null)
+    val previewingPdf: StateFlow<PdfHistoryItem?> = _previewingPdf.asStateFlow()
+
+    val libraryItems: StateFlow<List<PdfHistoryItem>> = combine(
+        libraryRepo.items,
+        _librarySearchQuery,
+        _librarySortOrder,
+    ) { items, query, sort ->
+        PdfLibraryHelpers.filterAndSort(items, query, sort)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val logEntries: StateFlow<List<LogEntry>> = AppLogger.entries
 
@@ -104,9 +134,7 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
     val rustEngineVersion: String by lazy { RustPdfBridge.engineVersion() }
 
     init {
-        viewModelScope.launch {
-            historyRepo.load()
-        }
+        refreshLibrary()
         viewModelScope.launch {
             settingsRepo.settingsFlow.collect { current ->
                 if (current.autoCheckUpdates && _updateStatus.value is UpdateStatus.Idle) {
@@ -118,6 +146,9 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun selectTab(tab: MainTab) {
         _selectedTab.value = tab
+        if (tab == MainTab.LIBRARY) {
+            refreshLibrary()
+        }
     }
 
     fun importImages(uris: List<Uri>) {
@@ -253,7 +284,7 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
                     saveTarget = saveTarget,
                     onProgress = { prog -> _conversionProgress.value = prog },
                 )
-                historyRepo.addAll(summary.createdItems)
+                libraryRepo.addAll(summary.createdItems)
                 _conversionResult.value = summary
             } catch (_: CancellationException) {
                 // Cancelled cleanly
@@ -282,16 +313,86 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
         _lastError.value = null
     }
 
-    fun removeHistoryItem(id: String) {
+    fun refreshLibrary() {
+        if (_isRefreshingLibrary.value) return
         viewModelScope.launch {
-            historyRepo.remove(id)
+            _isRefreshingLibrary.value = true
+            try {
+                libraryRepo.loadAndRefresh()
+            } finally {
+                _isRefreshingLibrary.value = false
+            }
         }
     }
 
-    fun clearHistory() {
+    fun importExternalPdfs(uris: List<Uri>) {
+        if (uris.isEmpty()) return
         viewModelScope.launch {
-            historyRepo.clear()
+            _isRefreshingLibrary.value = true
+            try {
+                val count = libraryRepo.importExternalPdfs(uris)
+                if (count == 0) {
+                    _lastError.value = "Could not import selected PDF file(s)."
+                }
+            } finally {
+                _isRefreshingLibrary.value = false
+            }
         }
+    }
+
+    fun ensureThumbnail(item: PdfHistoryItem) {
+        if (_thumbnails.value.containsKey(item.uriString)) return
+        viewModelScope.launch {
+            val meta = thumbnailCache.getOrGenerate(item.uriString, item.sizeBytes)
+            _thumbnails.value = _thumbnails.value + (item.uriString to meta)
+            if (item.pageCount <= 0 && meta.pageCount > 0) {
+                libraryRepo.updatePageCount(item.id, meta.pageCount)
+            }
+        }
+    }
+
+    fun setLibrarySearch(query: String) {
+        _librarySearchQuery.value = query
+    }
+
+    fun setLibrarySort(order: LibrarySortOrder) {
+        _librarySortOrder.value = order
+    }
+
+    fun toggleLibraryViewMode() {
+        _libraryViewMode.value = if (_libraryViewMode.value == LibraryViewMode.GRID) {
+            LibraryViewMode.LIST
+        } else {
+            LibraryViewMode.GRID
+        }
+    }
+
+    fun renameLibraryItem(id: String, newName: String) {
+        viewModelScope.launch {
+            libraryRepo.renameItem(id, newName).onFailure { err ->
+                _lastError.value = err.message ?: "Rename failed"
+            }
+        }
+    }
+
+    fun deleteLibraryItem(id: String, deleteFromDevice: Boolean) {
+        viewModelScope.launch {
+            libraryRepo.deleteItem(id, deleteFromDevice)
+        }
+    }
+
+    fun clearLibraryList() {
+        viewModelScope.launch {
+            libraryRepo.clearListOnly()
+        }
+    }
+
+    fun openInAppPreview(item: PdfHistoryItem) {
+        _previewingPdf.value = item
+    }
+
+    fun closeInAppPreview() {
+        _previewingPdf.value = null
     }
 
     fun checkForUpdates(silent: Boolean = false) {

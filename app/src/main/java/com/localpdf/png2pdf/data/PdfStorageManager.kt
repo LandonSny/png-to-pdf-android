@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import com.localpdf.png2pdf.logging.AppLogger
@@ -14,6 +15,7 @@ import com.localpdf.png2pdf.logging.LogTag
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.util.UUID
 
 sealed class SaveTarget {
     data object DefaultDownloads : SaveTarget()
@@ -193,5 +195,141 @@ class PdfStorageManager(private val context: Context) {
         return Intent.createChooser(send, title).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+    }
+
+    fun queryPdfMeta(uri: Uri): Pair<String, Long> {
+        var name: String? = null
+        var size = 0L
+        runCatching {
+            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIdx >= 0) name = cursor.getString(nameIdx)
+                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) size = cursor.getLong(sizeIdx)
+                }
+            }
+        }
+        val fallback = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null } ?: "document.pdf"
+        return NaturalNameComparator.ensurePdfExtension(name ?: fallback) to size
+    }
+
+    fun scanDownloadsPdfs(): List<PdfHistoryItem> {
+        val results = mutableListOf<PdfHistoryItem>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val projection = arrayOf(
+                MediaStore.Downloads._ID,
+                MediaStore.Downloads.DISPLAY_NAME,
+                MediaStore.Downloads.SIZE,
+                MediaStore.Downloads.DATE_MODIFIED,
+                MediaStore.Downloads.RELATIVE_PATH,
+            )
+            val selection = "${MediaStore.Downloads.MIME_TYPE} = ? AND ${MediaStore.Downloads.RELATIVE_PATH} LIKE ?"
+            val args = arrayOf("application/pdf", "%PNG2PDF%")
+            val sort = "${MediaStore.Downloads.DATE_MODIFIED} DESC"
+
+            runCatching {
+                context.contentResolver.query(collection, projection, selection, args, sort)?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID)
+                    val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Downloads.DISPLAY_NAME)
+                    val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Downloads.SIZE)
+                    val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Downloads.DATE_MODIFIED)
+
+                    while (cursor.moveToNext()) {
+                        val mediaId = cursor.getLong(idCol)
+                        val name = cursor.getString(nameCol) ?: continue
+                        val size = cursor.getLong(sizeCol)
+                        val modifiedMs = cursor.getLong(dateCol) * 1000L
+                        val itemUri = Uri.withAppendedPath(collection, mediaId.toString())
+                        results.add(
+                            PdfHistoryItem(
+                                id = "ms_$mediaId",
+                                fileName = name,
+                                uriString = itemUri.toString(),
+                                displayLocation = "Downloads / PNG2PDF",
+                                pageCount = 0,
+                                sizeBytes = size,
+                                createdAtMs = if (modifiedMs > 0L) modifiedMs else System.currentTimeMillis(),
+                            )
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                AppLogger.warn(LogTag.STORAGE, "MediaStore PDF scan failed: ${err.message}")
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                "PNG2PDF",
+            )
+            if (dir.isDirectory) {
+                dir.listFiles { f -> f.isFile && f.extension.equals("pdf", ignoreCase = true) }
+                    ?.sortedByDescending { it.lastModified() }
+                    ?.forEach { file ->
+                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                        results.add(
+                            PdfHistoryItem(
+                                id = UUID.nameUUIDFromBytes(file.absolutePath.toByteArray()).toString(),
+                                fileName = file.name,
+                                uriString = uri.toString(),
+                                displayLocation = "Downloads / PNG2PDF",
+                                pageCount = 0,
+                                sizeBytes = file.length(),
+                                createdAtMs = file.lastModified(),
+                            )
+                        )
+                    }
+            }
+        }
+        return results
+    }
+
+    fun renamePdf(uriString: String, newFileName: String): Result<String> = runCatching {
+        val safeName = NaturalNameComparator.ensurePdfExtension(newFileName)
+        val uri = Uri.parse(uriString)
+        if (uri.authority == MediaStore.AUTHORITY && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+            }
+            val updated = context.contentResolver.update(uri, values, null, null)
+            if (updated <= 0) {
+                throw IllegalStateException("MediaStore could not rename '$safeName'")
+            }
+            AppLogger.info(LogTag.STORAGE, "Renamed PDF to '$safeName'")
+            safeName
+        } else {
+            val doc = DocumentFile.fromSingleUri(context, uri)
+            if (doc != null && doc.renameTo(safeName)) {
+                AppLogger.info(LogTag.STORAGE, "Renamed document PDF to '$safeName'")
+                safeName
+            } else {
+                throw IllegalStateException("This file provider does not allow renaming")
+            }
+        }
+    }
+
+    fun deletePdfFromDevice(uriString: String): Boolean {
+        return runCatching {
+            val uri = Uri.parse(uriString)
+            val deletedRows = if (uri.authority == MediaStore.AUTHORITY) {
+                context.contentResolver.delete(uri, null, null)
+            } else {
+                0
+            }
+            if (deletedRows > 0) {
+                AppLogger.info(LogTag.STORAGE, "Deleted PDF from MediaStore: $uriString")
+                true
+            } else {
+                val docDeleted = DocumentFile.fromSingleUri(context, uri)?.delete() == true
+                if (docDeleted) {
+                    AppLogger.info(LogTag.STORAGE, "Deleted PDF via DocumentFile: $uriString")
+                }
+                docDeleted
+            }
+        }.onFailure { err ->
+            AppLogger.warn(LogTag.STORAGE, "Delete PDF failed: ${err.message}")
+        }.getOrDefault(false)
     }
 }

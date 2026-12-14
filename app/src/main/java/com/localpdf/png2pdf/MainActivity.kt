@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -54,10 +54,11 @@ import com.localpdf.png2pdf.ui.ConverterViewModel
 import com.localpdf.png2pdf.ui.MainTab
 import com.localpdf.png2pdf.ui.components.ConversionProgressDialog
 import com.localpdf.png2pdf.ui.components.ConversionResultSheet
+import com.localpdf.png2pdf.ui.components.PdfPreviewDialog
 import com.localpdf.png2pdf.ui.components.SettingsBottomSheet
 import com.localpdf.png2pdf.ui.screens.ConverterScreen
-import com.localpdf.png2pdf.ui.screens.HistoryScreen
 import com.localpdf.png2pdf.ui.screens.LogsScreen
+import com.localpdf.png2pdf.ui.screens.PdfLibraryScreen
 import com.localpdf.png2pdf.ui.theme.PngToPdfTheme
 
 class MainActivity : ComponentActivity() {
@@ -78,7 +79,13 @@ class MainActivity : ComponentActivity() {
             val progress by viewModel.conversionProgress.collectAsState()
             val resultSummary by viewModel.conversionResult.collectAsState()
             val lastError by viewModel.lastError.collectAsState()
-            val historyItems by viewModel.historyItems.collectAsState()
+            val libraryItems by viewModel.libraryItems.collectAsState()
+            val librarySearchQuery by viewModel.librarySearchQuery.collectAsState()
+            val librarySortOrder by viewModel.librarySortOrder.collectAsState()
+            val libraryViewMode by viewModel.libraryViewMode.collectAsState()
+            val isRefreshingLibrary by viewModel.isRefreshingLibrary.collectAsState()
+            val thumbnails by viewModel.thumbnails.collectAsState()
+            val previewingPdf by viewModel.previewingPdf.collectAsState()
             val logEntries by viewModel.logEntries.collectAsState()
             val updateStatus by viewModel.updateStatus.collectAsState()
             val removedBackup by viewModel.removedBackup.collectAsState()
@@ -96,6 +103,20 @@ class MainActivity : ComponentActivity() {
                 contract = ActivityResultContracts.OpenMultipleDocuments(),
             ) { uris ->
                 viewModel.importImages(uris)
+            }
+
+            val importPdfLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenMultipleDocuments(),
+            ) { uris ->
+                uris.forEach { uri ->
+                    runCatching {
+                        contentResolver.takePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                        )
+                    }
+                }
+                viewModel.importExternalPdfs(uris)
             }
 
             val createPdfLauncher = rememberLauncherForActivityResult(
@@ -182,10 +203,10 @@ class MainActivity : ComponentActivity() {
                                 label = { Text(stringResource(R.string.tab_converter)) },
                             )
                             NavigationBarItem(
-                                selected = selectedTab == MainTab.HISTORY,
-                                onClick = { viewModel.selectTab(MainTab.HISTORY) },
-                                icon = { Icon(Icons.Rounded.History, contentDescription = null) },
-                                label = { Text(stringResource(R.string.tab_history)) },
+                                selected = selectedTab == MainTab.LIBRARY,
+                                onClick = { viewModel.selectTab(MainTab.LIBRARY) },
+                                icon = { Icon(Icons.Rounded.LibraryBooks, contentDescription = null) },
+                                label = { Text(stringResource(R.string.tab_library)) },
                             )
                             NavigationBarItem(
                                 selected = selectedTab == MainTab.LOGS,
@@ -236,11 +257,25 @@ class MainActivity : ComponentActivity() {
                                 },
                             )
 
-                            MainTab.HISTORY -> HistoryScreen(
-                                items = historyItems,
+                            MainTab.LIBRARY -> PdfLibraryScreen(
+                                items = libraryItems,
+                                searchQuery = librarySearchQuery,
+                                sortOrder = librarySortOrder,
+                                viewMode = libraryViewMode,
+                                isRefreshing = isRefreshingLibrary,
+                                thumbnails = thumbnails,
                                 updateStatus = updateStatus,
                                 isItemAvailable = { item -> viewModel.storageManager.isUriReadable(item.uriString) },
-                                onOpenItem = { item ->
+                                onEnsureThumbnail = viewModel::ensureThumbnail,
+                                onSearchChange = viewModel::setLibrarySearch,
+                                onSortChange = viewModel::setLibrarySort,
+                                onToggleViewMode = viewModel::toggleLibraryViewMode,
+                                onRefresh = viewModel::refreshLibrary,
+                                onImportPdfs = {
+                                    importPdfLauncher.launch(arrayOf("application/pdf"))
+                                },
+                                onPreviewItem = viewModel::openInAppPreview,
+                                onOpenExternal = { item ->
                                     runCatching {
                                         startActivity(viewModel.storageManager.createOpenPdfIntent(item.uriString))
                                     }.onFailure {
@@ -255,8 +290,8 @@ class MainActivity : ComponentActivity() {
                                         AppLogger.error(LogTag.UI, "Failed to share PDF", it)
                                     }
                                 },
-                                onRemoveItem = viewModel::removeHistoryItem,
-                                onClearHistory = viewModel::clearHistory,
+                                onRenameItem = viewModel::renameLibraryItem,
+                                onDeleteItem = viewModel::deleteLibraryItem,
                                 onDownloadUpdate = viewModel::downloadUpdate,
                                 onInstallUpdate = { apkFile ->
                                     runCatching {
@@ -353,6 +388,25 @@ class MainActivity : ComponentActivity() {
                         onDone = { clearList ->
                             viewModel.dismissConversionResult(clearPagesAfter = clearList)
                         },
+                    )
+                }
+
+                previewingPdf?.let { item ->
+                    PdfPreviewDialog(
+                        item = item,
+                        onShare = {
+                            runCatching {
+                                startActivity(viewModel.storageManager.createSharePdfIntent(item.uriString, item.fileName))
+                            }
+                        },
+                        onOpenExternal = {
+                            runCatching {
+                                startActivity(viewModel.storageManager.createOpenPdfIntent(item.uriString))
+                            }.onFailure {
+                                Toast.makeText(this@MainActivity, "No PDF viewer found", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onDismiss = viewModel::closeInAppPreview,
                     )
                 }
 

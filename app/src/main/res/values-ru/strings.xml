@@ -76,6 +76,25 @@
     <string name="history_clear">Очистить историю</string>
     <string name="file_missing">Файл перемещён или удалён</string>
 
+    <string name="tab_library">Библиотека</string>
+    <string name="library_import_pdf">Добавить PDF</string>
+    <string name="library_toggle_view">Переключить Сетку/Список</string>
+    <string name="library_refresh">Обновить библиотеку</string>
+    <string name="library_sort_newest">Сначала новые</string>
+    <string name="library_sort_oldest">Сначала старые</string>
+    <string name="library_sort_name">По имени (А → Я)</string>
+    <string name="library_sort_size">Сначала крупные</string>
+    <string name="library_search_hint">Поиск PDF по имени…</string>
+    <string name="library_empty_title">Библиотека PDF пуста</string>
+    <string name="library_search_empty">По запросу ничего не найдено</string>
+    <string name="library_empty_subtitle">Файлы из Загрузки/PNG2PDF подхватываются автоматически, также можно добавить любые готовые PDF с телефона.</string>
+    <string name="library_rename_title">Переименовать PDF</string>
+    <string name="library_rename_action">Переименовать</string>
+    <string name="library_delete_title">Удалить PDF?</string>
+    <string name="library_delete_from_device">Также удалить файл с устройства</string>
+    <string name="library_pages_count">%1$d стр.</string>
+    <string name="open_external">Открыть в другом приложении</string>
+
     <string name="update_available">Доступна версия %1$s</string>
     <string name="update_btn">Обновить</string>
     <string name="checking_updates">Проверка релизов GitHub…</string>

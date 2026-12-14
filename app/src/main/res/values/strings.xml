@@ -76,6 +76,25 @@
     <string name="history_clear">Clear history</string>
     <string name="file_missing">File moved or deleted</string>
 
+    <string name="tab_library">Library</string>
+    <string name="library_import_pdf">Add PDF</string>
+    <string name="library_toggle_view">Switch grid/list view</string>
+    <string name="library_refresh">Refresh library</string>
+    <string name="library_sort_newest">Newest first</string>
+    <string name="library_sort_oldest">Oldest first</string>
+    <string name="library_sort_name">By name (A → Z)</string>
+    <string name="library_sort_size">Largest first</string>
+    <string name="library_search_hint">Search PDFs by name…</string>
+    <string name="library_empty_title">PDF library is empty</string>
+    <string name="library_search_empty">No PDFs match your search</string>
+    <string name="library_empty_subtitle">Files from Downloads/PNG2PDF appear here automatically, or add any existing PDF from your phone.</string>
+    <string name="library_rename_title">Rename PDF</string>
+    <string name="library_rename_action">Rename</string>
+    <string name="library_delete_title">Remove PDF?</string>
+    <string name="library_delete_from_device">Also delete file from device</string>
+    <string name="library_pages_count">%1$d page(s)</string>
+    <string name="open_external">Open in another app</string>
+
     <string name="update_available">Version %1$s available</string>
     <string name="update_btn">Update</string>
     <string name="checking_updates">Checking GitHub releases…</string>
