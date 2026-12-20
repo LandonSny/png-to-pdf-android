@@ -97,6 +97,13 @@
 
     <string name="update_available">Version %1$s available</string>
     <string name="update_btn">Update</string>
+    <string name="install_btn">Install</string>
+    <string name="retry_btn">Retry</string>
+    <string name="update_downloading">Downloading update: %1$d%%</string>
+    <string name="update_ready">Update downloaded and verified</string>
+    <string name="allow_install_prompt">Allow installing unknown apps to finish updating</string>
+    <string name="menu_check_updates">Check for updates</string>
+    <string name="menu_logs">Logs &amp; diagnostics</string>
     <string name="checking_updates">Checking GitHub releases…</string>
     <string name="up_to_date">You have the latest version (%1$s)</string>
 

@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
-import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -42,6 +42,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
@@ -60,6 +62,8 @@ import com.localpdf.png2pdf.ui.screens.ConverterScreen
 import com.localpdf.png2pdf.ui.screens.LogsScreen
 import com.localpdf.png2pdf.ui.screens.PdfLibraryScreen
 import com.localpdf.png2pdf.ui.theme.PngToPdfTheme
+import com.localpdf.png2pdf.updater.UpdateStatus
+import java.io.File
 
 class MainActivity : ComponentActivity() {
 
@@ -86,12 +90,77 @@ class MainActivity : ComponentActivity() {
             val isRefreshingLibrary by viewModel.isRefreshingLibrary.collectAsState()
             val thumbnails by viewModel.thumbnails.collectAsState()
             val previewingPdf by viewModel.previewingPdf.collectAsState()
+            val showLogsScreen by viewModel.showLogsScreen.collectAsState()
             val logEntries by viewModel.logEntries.collectAsState()
             val updateStatus by viewModel.updateStatus.collectAsState()
             val removedBackup by viewModel.removedBackup.collectAsState()
 
             var showSettingsSheet by remember { mutableStateOf(false) }
+            var pendingInstallApk by remember { mutableStateOf<File?>(null) }
+            var lastAutoLaunchedApkPath by remember { mutableStateOf<String?>(null) }
             val snackbarHostState = remember { SnackbarHostState() }
+
+            val unknownSourcesLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult(),
+            ) {
+                val apk = pendingInstallApk
+                if (apk != null && packageManager.canRequestPackageInstalls()) {
+                    pendingInstallApk = null
+                    runCatching {
+                        startActivity(viewModel.updateManager.createInstallApkIntent(apk))
+                    }.onFailure {
+                        AppLogger.error(LogTag.UPDATER, "Failed to launch APK installer", it)
+                    }
+                }
+            }
+
+            val triggerApkInstall: (File) -> Unit = { apkFile ->
+                if (!packageManager.canRequestPackageInstalls()) {
+                    pendingInstallApk = apkFile
+                    Toast.makeText(
+                        this@MainActivity,
+                        getString(R.string.allow_install_prompt),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    val permIntent = Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName"),
+                    )
+                    unknownSourcesLauncher.launch(permIntent)
+                } else {
+                    runCatching {
+                        startActivity(viewModel.updateManager.createInstallApkIntent(apkFile))
+                    }.onFailure {
+                        AppLogger.error(LogTag.UPDATER, "Failed to launch APK installer", it)
+                        Toast.makeText(this@MainActivity, "Installer error: ${it.message}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+
+            LaunchedEffect(updateStatus) {
+                when (val st = updateStatus) {
+                    is UpdateStatus.ReadyToInstall -> {
+                        val path = st.apkFile.absolutePath
+                        if (lastAutoLaunchedApkPath != path) {
+                            lastAutoLaunchedApkPath = path
+                            triggerApkInstall(st.apkFile)
+                        }
+                    }
+
+                    is UpdateStatus.UpToDate -> {
+                        if (!showLogsScreen) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                getString(R.string.up_to_date, st.currentVersion),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                            viewModel.dismissUpdateState()
+                        }
+                    }
+
+                    else -> Unit
+                }
+            }
 
             val photoPickerLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.PickMultipleVisualMedia(),
@@ -208,12 +277,6 @@ class MainActivity : ComponentActivity() {
                                 icon = { Icon(Icons.AutoMirrored.Rounded.LibraryBooks, contentDescription = null) },
                                 label = { Text(stringResource(R.string.tab_library)) },
                             )
-                            NavigationBarItem(
-                                selected = selectedTab == MainTab.LOGS,
-                                onClick = { viewModel.selectTab(MainTab.LOGS) },
-                                icon = { Icon(Icons.Rounded.BugReport, contentDescription = null) },
-                                label = { Text(stringResource(R.string.tab_logs)) },
-                            )
                         }
                     },
                 ) { innerPadding ->
@@ -228,6 +291,7 @@ class MainActivity : ComponentActivity() {
                                 settings = settings,
                                 outputFileName = outputFileName,
                                 isImporting = isImporting,
+                                updateStatus = updateStatus,
                                 onModeChange = viewModel::setConversionMode,
                                 onOutputFileNameChange = viewModel::updateOutputFileName,
                                 onPickGallery = {
@@ -255,6 +319,12 @@ class MainActivity : ComponentActivity() {
                                         openTreeLauncher.launch(null)
                                     }
                                 },
+                                onDownloadUpdate = viewModel::downloadUpdate,
+                                onInstallUpdate = triggerApkInstall,
+                                onRetryUpdate = viewModel::retryUpdateAction,
+                                onDismissUpdate = viewModel::dismissUpdateState,
+                                onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
+                                onOpenLogs = viewModel::openLogs,
                             )
 
                             MainTab.LIBRARY -> PdfLibraryScreen(
@@ -293,59 +363,65 @@ class MainActivity : ComponentActivity() {
                                 onRenameItem = viewModel::renameLibraryItem,
                                 onDeleteItem = viewModel::deleteLibraryItem,
                                 onDownloadUpdate = viewModel::downloadUpdate,
-                                onInstallUpdate = { apkFile ->
-                                    runCatching {
-                                        startActivity(viewModel.updateManager.createInstallApkIntent(apkFile))
-                                    }.onFailure {
-                                        AppLogger.error(LogTag.UPDATER, "Failed to launch APK installer", it)
-                                    }
-                                },
-                            )
-
-                            MainTab.LOGS -> LogsScreen(
-                                entries = logEntries,
-                                diagnosticsHeader = viewModel.buildDiagnosticsHeader(),
-                                updateStatus = updateStatus,
+                                onInstallUpdate = triggerApkInstall,
+                                onRetryUpdate = viewModel::retryUpdateAction,
+                                onDismissUpdate = viewModel::dismissUpdateState,
                                 onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
-                                onCopyAll = {
-                                    copyToClipboard("PNG2PDF Logs", viewModel.buildFullLogText())
-                                    Toast.makeText(this@MainActivity, getString(R.string.logs_copied), Toast.LENGTH_SHORT).show()
-                                },
-                                onCopySingle = { entry ->
-                                    copyToClipboard("PNG2PDF Log", entry.formatLine())
-                                    Toast.makeText(this@MainActivity, getString(R.string.logs_copied), Toast.LENGTH_SHORT).show()
-                                },
-                                onShareLogsFile = {
-                                    runCatching {
-                                        val file = viewModel.exportLogFile()
-                                        val uri = FileProvider.getUriForFile(
-                                            this@MainActivity,
-                                            "${packageName}.fileprovider",
-                                            file,
-                                        )
-                                        val share = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_STREAM, uri)
-                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        }
-                                        startActivity(Intent.createChooser(share, getString(R.string.share_logs)))
-                                    }.onFailure {
-                                        AppLogger.error(LogTag.UI, "Failed to export logs", it)
-                                    }
-                                },
-                                onOpenGitHubIssue = {
-                                    val repo = BuildConfig.GITHUB_REPO
-                                    if (repo.isBlank() || repo.startsWith("local-user/")) {
-                                        Toast.makeText(this@MainActivity, "GitHub repo not configured yet", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        copyToClipboard("PNG2PDF Logs", viewModel.buildFullLogText())
-                                        val url = "https://github.com/$repo/issues/new"
-                                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                    }
-                                },
-                                onClearLogs = viewModel::clearLogs,
+                                onOpenLogs = viewModel::openLogs,
                             )
                         }
+                    }
+                }
+
+                if (showLogsScreen) {
+                    Dialog(
+                        onDismissRequest = viewModel::closeLogs,
+                        properties = DialogProperties(usePlatformDefaultWidth = false),
+                    ) {
+                        LogsScreen(
+                            entries = logEntries,
+                            diagnosticsHeader = viewModel.buildDiagnosticsHeader(),
+                            updateStatus = updateStatus,
+                            onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
+                            onCopyAll = {
+                                copyToClipboard("PNG2PDF Logs", viewModel.buildFullLogText())
+                                Toast.makeText(this@MainActivity, getString(R.string.logs_copied), Toast.LENGTH_SHORT).show()
+                            },
+                            onCopySingle = { entry ->
+                                copyToClipboard("PNG2PDF Log", entry.formatLine())
+                                Toast.makeText(this@MainActivity, getString(R.string.logs_copied), Toast.LENGTH_SHORT).show()
+                            },
+                            onShareLogsFile = {
+                                runCatching {
+                                    val file = viewModel.exportLogFile()
+                                    val uri = FileProvider.getUriForFile(
+                                        this@MainActivity,
+                                        "${packageName}.fileprovider",
+                                        file,
+                                    )
+                                    val share = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    startActivity(Intent.createChooser(share, getString(R.string.share_logs)))
+                                }.onFailure {
+                                    AppLogger.error(LogTag.UI, "Failed to export logs", it)
+                                }
+                            },
+                            onOpenGitHubIssue = {
+                                val repo = BuildConfig.GITHUB_REPO
+                                if (repo.isBlank() || repo.startsWith("local-user/")) {
+                                    Toast.makeText(this@MainActivity, "GitHub repo not configured yet", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    copyToClipboard("PNG2PDF Logs", viewModel.buildFullLogText())
+                                    val url = "https://github.com/$repo/issues/new"
+                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }
+                            },
+                            onClearLogs = viewModel::clearLogs,
+                            onBack = viewModel::closeLogs,
+                        )
                     }
                 }
 

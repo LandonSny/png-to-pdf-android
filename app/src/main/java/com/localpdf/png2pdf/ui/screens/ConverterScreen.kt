@@ -25,11 +25,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SortByAlpha
@@ -75,6 +78,9 @@ import com.localpdf.png2pdf.data.PageItem
 import com.localpdf.png2pdf.data.PageOrientation
 import com.localpdf.png2pdf.data.PageSizePreset
 import com.localpdf.png2pdf.data.QualityPreset
+import com.localpdf.png2pdf.ui.components.UpdateBanner
+import com.localpdf.png2pdf.updater.UpdateInfo
+import com.localpdf.png2pdf.updater.UpdateStatus
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyGridState
 import java.io.File
@@ -86,6 +92,7 @@ fun ConverterScreen(
     settings: AppSettings,
     outputFileName: String,
     isImporting: Boolean,
+    updateStatus: UpdateStatus,
     onModeChange: (ConversionMode) -> Unit,
     onOutputFileNameChange: (String) -> Unit,
     onPickGallery: () -> Unit,
@@ -100,8 +107,15 @@ fun ConverterScreen(
     onOpenSettings: () -> Unit,
     onCreatePdfDefault: () -> Unit,
     onCreatePdfCustomLocation: () -> Unit,
+    onDownloadUpdate: (UpdateInfo) -> Unit,
+    onInstallUpdate: (File) -> Unit,
+    onRetryUpdate: () -> Unit,
+    onDismissUpdate: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onOpenLogs: () -> Unit,
 ) {
     var showSortMenu by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -173,7 +187,44 @@ fun ConverterScreen(
                         contentDescription = stringResource(R.string.settings_desc),
                     )
                 }
+                Box {
+                    IconButton(onClick = { showMoreMenu = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = null,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showMoreMenu,
+                        onDismissRequest = { showMoreMenu = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.menu_check_updates)) },
+                            leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
+                            onClick = {
+                                showMoreMenu = false
+                                onCheckUpdates()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.menu_logs)) },
+                            leadingIcon = { Icon(Icons.Rounded.BugReport, contentDescription = null) },
+                            onClick = {
+                                showMoreMenu = false
+                                onOpenLogs()
+                            },
+                        )
+                    }
+                }
             },
+        )
+
+        UpdateBanner(
+            status = updateStatus,
+            onDownload = onDownloadUpdate,
+            onInstall = onInstallUpdate,
+            onRetry = onRetryUpdate,
+            onDismiss = onDismissUpdate,
         )
 
         Column(
@@ -316,15 +367,6 @@ private fun EmptyConverterState(
         Text(
             text = stringResource(R.string.empty_title),
             style = MaterialTheme.typography.titleLarge,
-            textAlign = TextAlign.Center,
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = stringResource(R.string.empty_subtitle),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
 

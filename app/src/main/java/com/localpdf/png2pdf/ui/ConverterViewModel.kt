@@ -52,7 +52,6 @@ import java.util.Locale
 enum class MainTab {
     CONVERTER,
     LIBRARY,
-    LOGS,
 }
 
 data class RemovedPageBackup(
@@ -90,6 +89,11 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _previewingPdf = MutableStateFlow<PdfHistoryItem?>(null)
     val previewingPdf: StateFlow<PdfHistoryItem?> = _previewingPdf.asStateFlow()
+
+    private val _showLogsScreen = MutableStateFlow(false)
+    val showLogsScreen: StateFlow<Boolean> = _showLogsScreen.asStateFlow()
+
+    private var lastUpdateInfo: UpdateInfo? = null
 
     val libraryItems: StateFlow<List<PdfHistoryItem>> = combine(
         libraryRepo.items,
@@ -398,6 +402,14 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
         _previewingPdf.value = null
     }
 
+    fun openLogs() {
+        _showLogsScreen.value = true
+    }
+
+    fun closeLogs() {
+        _showLogsScreen.value = false
+    }
+
     fun checkForUpdates(silent: Boolean = false) {
         viewModelScope.launch {
             if (!silent) {
@@ -426,10 +438,11 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun downloadUpdate(info: UpdateInfo) {
+        lastUpdateInfo = info
         viewModelScope.launch {
-            _updateStatus.value = UpdateStatus.Downloading(0)
-            val result = updateManager.downloadAndVerifyApk(info) { pct ->
-                _updateStatus.value = UpdateStatus.Downloading(pct)
+            _updateStatus.value = UpdateStatus.Downloading(0, 0L, info.apkSizeBytes)
+            val result = updateManager.downloadAndVerifyApk(info) { pct, dl, total ->
+                _updateStatus.value = UpdateStatus.Downloading(pct, dl, total)
             }
             result.fold(
                 onSuccess = { file ->
@@ -439,6 +452,15 @@ class ConverterViewModel(application: Application) : AndroidViewModel(applicatio
                     _updateStatus.value = UpdateStatus.Error(err.message ?: "Download failed")
                 }
             )
+        }
+    }
+
+    fun retryUpdateAction() {
+        val pending = lastUpdateInfo
+        if (pending != null) {
+            downloadUpdate(pending)
+        } else {
+            checkForUpdates(silent = false)
         }
     }
 

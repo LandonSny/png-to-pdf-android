@@ -29,19 +29,17 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -79,6 +77,7 @@ import com.localpdf.png2pdf.data.LibrarySortOrder
 import com.localpdf.png2pdf.data.LibraryViewMode
 import com.localpdf.png2pdf.data.PdfHistoryItem
 import com.localpdf.png2pdf.data.PdfThumbMeta
+import com.localpdf.png2pdf.ui.components.UpdateBanner
 import com.localpdf.png2pdf.updater.UpdateInfo
 import com.localpdf.png2pdf.updater.UpdateStatus
 import java.io.File
@@ -110,9 +109,14 @@ fun PdfLibraryScreen(
     onDeleteItem: (String, Boolean) -> Unit,
     onDownloadUpdate: (UpdateInfo) -> Unit,
     onInstallUpdate: (File) -> Unit,
+    onRetryUpdate: () -> Unit,
+    onDismissUpdate: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onOpenLogs: () -> Unit,
 ) {
     val context = LocalContext.current
     var showSortMenu by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<PdfHistoryItem?>(null) }
     var deleteTarget by remember { mutableStateOf<PdfHistoryItem?>(null) }
 
@@ -195,6 +199,35 @@ fun PdfLibraryScreen(
                         contentDescription = stringResource(R.string.library_refresh),
                     )
                 }
+                Box {
+                    IconButton(onClick = { showMoreMenu = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = null,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showMoreMenu,
+                        onDismissRequest = { showMoreMenu = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.menu_check_updates)) },
+                            leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
+                            onClick = {
+                                showMoreMenu = false
+                                onCheckUpdates()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.menu_logs)) },
+                            leadingIcon = { Icon(Icons.Rounded.BugReport, contentDescription = null) },
+                            onClick = {
+                                showMoreMenu = false
+                                onOpenLogs()
+                            },
+                        )
+                    }
+                }
             },
         )
 
@@ -206,6 +239,8 @@ fun PdfLibraryScreen(
             status = updateStatus,
             onDownload = onDownloadUpdate,
             onInstall = onInstallUpdate,
+            onRetry = onRetryUpdate,
+            onDismiss = onDismissUpdate,
         )
 
         OutlinedTextField(
@@ -685,101 +720,5 @@ private fun PdfItemMenu(
                 onDelete()
             },
         )
-    }
-}
-
-@Composable
-private fun UpdateBanner(
-    status: UpdateStatus,
-    onDownload: (UpdateInfo) -> Unit,
-    onInstall: (File) -> Unit,
-) {
-    when (status) {
-        is UpdateStatus.Available -> {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
-                    )
-                    Text(
-                        text = stringResource(R.string.update_available, status.info.versionName),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Button(
-                        onClick = { onDownload(status.info) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.secondary,
-                        ),
-                        shape = RoundedCornerShape(20.dp),
-                    ) {
-                        Text(stringResource(R.string.update_btn))
-                    }
-                }
-            }
-        }
-
-        is UpdateStatus.Downloading -> {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "${status.progressPercent}%",
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    LinearProgressIndicator(
-                        progress = { status.progressPercent / 100f },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        }
-
-        is UpdateStatus.ReadyToInstall -> {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = status.apkFile.name,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Button(onClick = { onInstall(status.apkFile) }) {
-                        Text(stringResource(R.string.update_btn))
-                    }
-                }
-            }
-        }
-
-        else -> Unit
     }
 }

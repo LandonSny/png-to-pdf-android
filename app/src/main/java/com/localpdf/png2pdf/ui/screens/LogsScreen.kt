@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -66,6 +67,7 @@ fun LogsScreen(
     onShareLogsFile: () -> Unit,
     onOpenGitHubIssue: () -> Unit,
     onClearLogs: () -> Unit,
+    onBack: () -> Unit,
 ) {
     var selectedLevel by remember { mutableStateOf<LogLevel?>(null) }
     var selectedTag by remember { mutableStateOf<LogTag?>(null) }
@@ -83,6 +85,14 @@ fun LogsScreen(
             .background(MaterialTheme.colorScheme.background),
     ) {
         TopAppBar(
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = null,
+                    )
+                }
+            },
             title = {
                 Text(
                     text = stringResource(R.string.logs_title),

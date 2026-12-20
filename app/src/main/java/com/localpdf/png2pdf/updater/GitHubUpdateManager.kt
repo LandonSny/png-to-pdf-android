@@ -50,7 +50,11 @@ sealed class UpdateStatus {
     data object Checking : UpdateStatus()
     data class UpToDate(val currentVersion: String) : UpdateStatus()
     data class Available(val info: UpdateInfo) : UpdateStatus()
-    data class Downloading(val progressPercent: Int) : UpdateStatus()
+    data class Downloading(
+        val progressPercent: Int,
+        val downloadedBytes: Long = 0L,
+        val totalBytes: Long = 0L,
+    ) : UpdateStatus()
     data class ReadyToInstall(val apkFile: File) : UpdateStatus()
     data class Error(val message: String) : UpdateStatus()
 }
@@ -107,38 +111,45 @@ class GitHubUpdateManager(private val context: Context) {
                 return@runCatching null
             }
 
-            AppLogger.info(LogTag.UPDATER, "Checking latest release on GitHub: $repo")
-            val latestTag = resolveLatestTagViaRedirect(repo)
-                ?: resolveLatestTagViaApi(repo)
-                ?: return@runCatching null
+            val apiUrl = "https://api.github.com/repos/$repo/releases/latest"
+            AppLogger.info(LogTag.UPDATER, "Checking GitHub release: $apiUrl")
+            val body = httpGetString(apiUrl)
+            val release = json.decodeFromString<GitHubRelease>(body)
+            if (release.draft || release.prerelease) {
+                return@runCatching null
+            }
 
-            val remoteVersion = latestTag.trim().removePrefix("v").removePrefix("V")
-            if (!SemverComparator.isRemoteNewer(BuildConfig.VERSION_NAME, latestTag)) {
+            val remoteVersion = release.tagName.trim().removePrefix("v").removePrefix("V")
+            if (!SemverComparator.isRemoteNewer(BuildConfig.VERSION_NAME, release.tagName)) {
                 AppLogger.info(
                     LogTag.UPDATER,
-                    "Up to date (current=${BuildConfig.VERSION_NAME}, remote=$latestTag)"
+                    "Up to date (current=${BuildConfig.VERSION_NAME}, remote=${release.tagName})"
                 )
                 return@runCatching null
             }
 
-            val apkFileName = "PNG2PDF-$latestTag.apk"
-            val apkUrl = "https://github.com/$repo/releases/download/$latestTag/$apkFileName"
-            val checksumsUrl = "https://github.com/$repo/releases/download/$latestTag/checksums.txt"
-            val htmlUrl = "https://github.com/$repo/releases/tag/$latestTag"
+            val apkAsset = release.assets.firstOrNull {
+                it.name.endsWith(".apk", ignoreCase = true)
+            } ?: throw IllegalStateException("Release ${release.tagName} has no APK asset")
 
-            val expectedSha = runCatching {
-                val txt = httpGetString(checksumsUrl)
-                parseSha256ForFile(txt, apkFileName)
-            }.getOrNull()
+            val checksumAsset = release.assets.firstOrNull {
+                it.name.equals("checksums.txt", ignoreCase = true)
+            }
+            val expectedSha = checksumAsset?.let { asset ->
+                runCatching {
+                    val txt = httpGetString(asset.browserDownloadUrl)
+                    parseSha256ForFile(txt, apkAsset.name)
+                }.getOrNull()
+            }
 
             UpdateInfo(
                 versionName = remoteVersion,
-                releaseNotes = "",
-                apkUrl = apkUrl,
-                apkFileName = apkFileName,
-                apkSizeBytes = 0L,
+                releaseNotes = release.body,
+                apkUrl = apkAsset.browserDownloadUrl,
+                apkFileName = apkAsset.name,
+                apkSizeBytes = apkAsset.size,
                 expectedSha256 = expectedSha,
-                htmlUrl = htmlUrl,
+                htmlUrl = release.htmlUrl,
             )
         }.onFailure {
             AppLogger.warn(LogTag.UPDATER, "Update check failed: ${it.message}")
@@ -147,7 +158,7 @@ class GitHubUpdateManager(private val context: Context) {
 
     suspend fun downloadAndVerifyApk(
         info: UpdateInfo,
-        onProgress: (Int) -> Unit,
+        onProgress: (percent: Int, downloadedBytes: Long, totalBytes: Long) -> Unit,
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
@@ -181,7 +192,9 @@ class GitHubUpdateManager(private val context: Context) {
                             digest.update(buf, 0, read)
                             downloaded += read
                             if (total > 0L) {
-                                onProgress(((downloaded * 100L) / total).toInt().coerceIn(0, 100))
+                                onProgress(((downloaded * 100L) / total).toInt().coerceIn(0, 100), downloaded, total)
+                            } else {
+                                onProgress(0, downloaded, 0L)
                             }
                         }
                     }
@@ -214,40 +227,6 @@ class GitHubUpdateManager(private val context: Context) {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-    }
-
-    private fun resolveLatestTagViaRedirect(repo: String): String? {
-        val latestWebUrl = "https://github.com/$repo/releases/latest"
-        return runCatching {
-            val conn = (URL(latestWebUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "HEAD"
-                connectTimeout = 12_000
-                readTimeout = 15_000
-                instanceFollowRedirects = false
-                setRequestProperty("User-Agent", "PNG2PDF-Android/${BuildConfig.VERSION_NAME}")
-            }
-            try {
-                val code = conn.responseCode
-                val location = conn.getHeaderField("Location")
-                if (code in 300..399 && !location.isNullOrBlank()) {
-                    SemverComparator.extractTagFromReleaseUrl(location)
-                } else {
-                    SemverComparator.extractTagFromReleaseUrl(conn.url.toString())
-                }
-            } finally {
-                conn.disconnect()
-            }
-        }.onFailure { err ->
-            AppLogger.debug(LogTag.UPDATER, "Web redirect check failed: ${err.message}")
-        }.getOrNull()
-    }
-
-    private fun resolveLatestTagViaApi(repo: String): String? {
-        val apiUrl = "https://api.github.com/repos/$repo/releases/latest"
-        val body = httpGetString(apiUrl)
-        val release = json.decodeFromString<GitHubRelease>(body)
-        if (release.draft || release.prerelease) return null
-        return release.tagName
     }
 
     private fun httpGetString(url: String): String {

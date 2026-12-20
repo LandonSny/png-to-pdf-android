@@ -97,6 +97,13 @@
 
     <string name="update_available">Доступна версия %1$s</string>
     <string name="update_btn">Обновить</string>
+    <string name="install_btn">Установить</string>
+    <string name="retry_btn">Повторить</string>
+    <string name="update_downloading">Загрузка обновления: %1$d%%</string>
+    <string name="update_ready">Обновление готово к установке</string>
+    <string name="allow_install_prompt">Разрешите установку из этого источника, чтобы завершить обновление</string>
+    <string name="menu_check_updates">Проверить обновления</string>
+    <string name="menu_logs">Логи и диагностика</string>
     <string name="checking_updates">Проверка релизов GitHub…</string>
     <string name="up_to_date">Установлена актуальная версия (%1$s)</string>
 
